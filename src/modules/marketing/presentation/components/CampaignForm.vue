@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef, onMounted, watch } from 'vue'
+import { computed, reactive, shallowRef, onMounted, onBeforeUnmount, watch } from 'vue'
 import CampaignPreview from './CampaignPreview.vue'
+import CampaignRecipientValidation from './CampaignRecipientValidation.vue'
 import type {
   DispatchInput,
   DirectTestInput,
   TemplateKey,
-  EmailTemplate
+  EmailTemplate,
+  RecipientValidation
 } from '../../domain/models'
 import { parseRecipients } from '../../domain/recipients'
 import { marketingActions } from '../../application/use_cases/marketing'
 import { MarketingApiAdapter } from '../../infrastructure/marketing_api_adapter'
-defineProps<{ busy: boolean; canSend: boolean; ready: boolean; sentRequestId: string }>()
+const props = defineProps<{
+  busy: boolean
+  canSend: boolean
+  ready: boolean
+  sentRequestId: string
+}>()
 const emit = defineEmits<{ send: [input: DispatchInput]; test: [input: DirectTestInput] }>()
 const requestId = shallowRef(crypto.randomUUID())
 const confirmation = shallowRef<DispatchInput | null>(null)
@@ -26,12 +33,87 @@ const form = reactive({
 const templates = shallowRef<EmailTemplate[]>([])
 const templatesLoaded = shallowRef(false)
 const emails = computed(() => parseRecipients(form.emails))
+const audienceKey = computed(() => emails.value.join('\n'))
+const reviewed = shallowRef<{ key: string; items: RecipientValidation[] } | null>(null)
+const validationProgress = shallowRef<number | null>(null)
+const validationError = shallowRef('')
+let validationController: AbortController | null = null
+const currentReview = computed(() =>
+  reviewed.value?.key === audienceKey.value ? reviewed.value : null
+)
+const observed = computed(
+  () => currentReview.value?.items.filter((item) => item.status !== 'ready') ?? []
+)
+const readyCount = computed(() =>
+  currentReview.value ? currentReview.value.items.length - observed.value.length : null
+)
+const validationDisabled = computed(
+  () => props.busy || !props.canSend || emails.value.length === 0 || emails.value.length > 10000
+)
+const canPrepareSend = computed(
+  () =>
+    !validationDisabled.value &&
+    props.ready &&
+    props.sentRequestId !== requestId.value &&
+    currentReview.value !== null &&
+    observed.value.length === 0
+)
 const clients = shallowRef<string[]>([])
 const search = shallowRef('')
 const clientPage = shallowRef(0)
 const error = shallowRef('')
 const loading = shallowRef(false)
 const actions = marketingActions(new MarketingApiAdapter())
+
+watch(
+  audienceKey,
+  () => {
+    validationController?.abort()
+    reviewed.value = null
+    validationProgress.value = null
+    validationError.value = ''
+  },
+  { flush: 'sync' }
+)
+onBeforeUnmount(() => validationController?.abort())
+
+async function validateRecipients() {
+  if (validationDisabled.value || validationProgress.value !== null) return
+  const controller = new AbortController()
+  validationController = controller
+  const key = audienceKey.value
+  const snapshot = emails.value
+  confirmation.value = null
+  reviewed.value = null
+  validationError.value = ''
+  validationProgress.value = 0
+  try {
+    const items = await actions.validateRecipients(snapshot, controller.signal, (completed) => {
+      validationProgress.value = completed
+    })
+    if (!controller.signal.aborted && key === audienceKey.value) {
+      reviewed.value = { key, items }
+    }
+  } catch {
+    if (!controller.signal.aborted) {
+      validationError.value = 'No se pudo completar la validación. Vuelve a intentarlo.'
+    }
+  } finally {
+    if (validationController === controller) {
+      validationController = null
+      validationProgress.value = null
+    }
+  }
+}
+
+function removeObserved() {
+  if (validationDisabled.value || !currentReview.value || !observed.value.length) return
+  const observedEmails = new Set(observed.value.map((item) => item.email))
+  const remaining = currentReview.value.items.filter((item) => item.status === 'ready')
+  form.emails = emails.value.filter((email) => !observedEmails.has(email)).join('\n')
+  if (remaining.length) reviewed.value = { key: audienceKey.value, items: remaining }
+}
+
 onMounted(async () => {
   try {
     templates.value = await actions.templates()
@@ -103,15 +185,8 @@ watch(
   }
 )
 function prepareSend() {
+  if (!canPrepareSend.value) return
   error.value = ''
-  if (!emails.value.length || emails.value.length > 10000) {
-    error.value = 'Agrega entre 1 y 10 000 destinatarios.'
-    return
-  }
-  if (emails.value.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
-    error.value = 'Revisa los correos: hay direcciones inválidas.'
-    return
-  }
   confirmation.value = {
     request_id: requestId.value,
     name: form.name,
@@ -123,7 +198,12 @@ function prepareSend() {
   }
 }
 function confirmSend() {
-  if (!confirmation.value) return
+  if (
+    !confirmation.value ||
+    !canPrepareSend.value ||
+    confirmation.value.emails.join('\n') !== audienceKey.value
+  )
+    return
   emit('send', confirmation.value)
   confirmation.value = null
 }
@@ -286,6 +366,20 @@ function sendTest() {
             </button>
           </div>
         </details>
+        <p v-if="emails.length > 10000" role="alert" class="text-sm text-red-700">
+          Agrega hasta 10 000 destinatarios por campaña.
+        </p>
+        <CampaignRecipientValidation
+          v-if="canSend"
+          :recipient-count="emails.length"
+          :ready-count="readyCount"
+          :observed="observed"
+          :progress="validationProgress"
+          :disabled="validationDisabled"
+          :error="validationError"
+          @validate="validateRecipients"
+          @remove-observed="removeObserved"
+        />
         <label class="consent-field flex items-start gap-2 text-sm"
           ><input v-model="form.consent" type="checkbox" required class="mt-1" />Confirmo que estos
           destinatarios autorizaron recibir comunicaciones de marketing.</label
@@ -293,7 +387,7 @@ function sendTest() {
         <p v-if="error" role="alert" class="text-red-700">{{ error }}</p>
         <button
           type="submit"
-          :disabled="busy || !ready || !canSend || sentRequestId === requestId"
+          :disabled="!canPrepareSend"
           class="rounded-lg bg-emerald-700 px-5 py-2 text-white disabled:opacity-50"
         >
           {{
@@ -307,11 +401,11 @@ function sendTest() {
         <div v-if="confirmation" class="send-confirmation" role="alert">
           <strong>Confirmar envío</strong>
           <p>
-            Enviarás «{{ confirmation.subject }}» a {{ confirmation.emails.length }} destinatarios.
-            Se excluirán los correos dados de baja.
+            Enviarás «{{ confirmation.subject }}» a {{ confirmation.emails.length }} destinatarios
+            sin observaciones en la validación.
           </p>
           <div class="flex gap-2">
-            <button type="button" :disabled="busy || !ready || !canSend" @click="confirmSend">
+            <button type="button" :disabled="!canPrepareSend" @click="confirmSend">
               Confirmar y enviar</button
             ><button type="button" @click="confirmation = null">Cancelar</button>
           </div>

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketingApiAdapter } from './marketing_api_adapter'
 import { apiClient } from '@/interface/api/client'
 import { Domain } from '@/interface/infrastructure/services'
+import { marketingActions } from '../application/use_cases/marketing'
+import type { RecipientValidation } from '../domain/models'
 
 vi.mock('@/interface/api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
 
@@ -59,4 +61,59 @@ it('requests click filtering and pagination together from the API', async () => 
     Domain.apiPath('marketing/campaigns/campaign/recipients'),
     { params: { skip: 100, limit: 100, clicked_only: true } }
   )
+})
+
+describe('Marketing recipient preflight', () => {
+  beforeEach(() => vi.mocked(apiClient.post).mockReset())
+
+  it('validates at most 100 addresses per request and reports completed batches', async () => {
+    const emails = Array.from({ length: 101 }, (_, index) => `contact${index}@example.com`)
+    const controller = new AbortController()
+    const onProgress = vi.fn()
+    const items: RecipientValidation[] = emails.map((email) => ({
+      email,
+      status: 'ready',
+      detail: null
+    }))
+    vi.mocked(apiClient.post)
+      .mockResolvedValueOnce({ data: { items: items.slice(0, 100) } })
+      .mockResolvedValueOnce({ data: { items: items.slice(100) } })
+
+    await expect(
+      marketingActions(new MarketingApiAdapter()).validateRecipients(
+        emails,
+        controller.signal,
+        onProgress
+      )
+    ).resolves.toEqual(items)
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      1,
+      Domain.apiPath('marketing/recipients/validate'),
+      { emails: emails.slice(0, 100) },
+      { signal: controller.signal }
+    )
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      Domain.apiPath('marketing/recipients/validate'),
+      { emails: emails.slice(100) },
+      { signal: controller.signal }
+    )
+    expect(onProgress.mock.calls).toEqual([[100], [101]])
+  })
+
+  it('rejects a mismatched response before reporting progress', async () => {
+    const onProgress = vi.fn()
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      data: { items: [{ email: 'other@example.com', status: 'ready', detail: null }] }
+    })
+
+    await expect(
+      marketingActions(new MarketingApiAdapter()).validateRecipients(
+        ['contact@example.com'],
+        new AbortController().signal,
+        onProgress
+      )
+    ).rejects.toThrow('cada destinatario')
+    expect(onProgress).not.toHaveBeenCalled()
+  })
 })

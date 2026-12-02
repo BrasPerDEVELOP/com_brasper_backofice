@@ -46,9 +46,17 @@ export interface Recipient {
   click_count?: number
   last_clicked_at?: string | null
 }
+export type RecipientValidationStatus =
+  'ready' | 'invalid' | 'blocked' | 'unsubscribed' | 'unverified'
+export interface RecipientValidation {
+  email: string
+  status: RecipientValidationStatus
+  detail: string | null
+}
 export interface MarketingRepository {
   templates(): Promise<EmailTemplate[]>
   preview(input: EmailPreviewInput): Promise<string>
+  validateRecipients(emails: string[], signal: AbortSignal): Promise<RecipientValidation[]>
   list(skip: number): Promise<{ items: Campaign[]; total: number }>
   dispatch(input: DispatchInput): Promise<Campaign>
   testDirect(input: DirectTestInput): Promise<void>

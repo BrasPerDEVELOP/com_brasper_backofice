@@ -6,6 +6,7 @@ import type {
   DirectTestInput,
   MarketingRepository,
   Recipient,
+  RecipientValidation,
   EmailTemplate,
   EmailPreviewInput
 } from '../domain/models'
@@ -17,6 +18,14 @@ export class MarketingApiAdapter implements MarketingRepository {
   }
   async preview(input: EmailPreviewInput) {
     return (await apiClient.post<{ html: string }>(endpoint('preview'), input)).data.html
+  }
+  async validateRecipients(emails: string[], signal: AbortSignal) {
+    const { data } = await apiClient.post<{ items: RecipientValidation[] }>(
+      endpoint('recipients/validate'),
+      { emails },
+      { signal }
+    )
+    return data.items
   }
   async list(skip = 0) {
     return (

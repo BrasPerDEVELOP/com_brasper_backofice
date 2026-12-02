@@ -2,11 +2,35 @@ import type {
   DispatchInput,
   DirectTestInput,
   MarketingRepository,
-  EmailPreviewInput
+  EmailPreviewInput,
+  RecipientValidation
 } from '../../domain/models'
+
+const recipientValidationBatchSize = 100
+
 export const marketingActions = (repository: MarketingRepository) => ({
   templates: () => repository.templates(),
   preview: (input: EmailPreviewInput) => repository.preview(input),
+  async validateRecipients(
+    emails: string[],
+    signal: AbortSignal,
+    onProgress: (completed: number) => void
+  ) {
+    const results: RecipientValidation[] = []
+    for (let offset = 0; offset < emails.length; offset += recipientValidationBatchSize) {
+      signal.throwIfAborted()
+      const batch = emails.slice(offset, offset + recipientValidationBatchSize)
+      const items = await repository.validateRecipients(batch, signal)
+      signal.throwIfAborted()
+      const byEmail = new Map(items.map((item) => [item.email, item]))
+      if (items.length !== batch.length || batch.some((email) => !byEmail.has(email))) {
+        throw new Error('La validación no devolvió un resultado para cada destinatario.')
+      }
+      results.push(...items)
+      onProgress(results.length)
+    }
+    return results
+  },
   list: (skip = 0) => repository.list(skip),
   dispatch: (input: DispatchInput) => repository.dispatch(input),
   testDirect: (input: DirectTestInput) => repository.testDirect(input),
