@@ -66,9 +66,10 @@ export const useMarketingStore = defineStore('marketing', () => {
       await actions.test(id, email)
       message.value = 'Correo de prueba aceptado por SMTP.'
     })
-  const history = (id: string, skip = 0) =>
+  const history = (id: string, skip = 0, clickedOnly = false) =>
     run(async () => {
-      recipients.value = await actions.recipients(id, skip)
+      recipients.value = await actions.recipients(id, skip, clickedOnly)
+      return true
     })
   return {
     campaigns,

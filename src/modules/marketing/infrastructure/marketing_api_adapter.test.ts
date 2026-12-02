@@ -40,3 +40,23 @@ describe('Marketing email templates', () => {
     expect(apiClient.post).toHaveBeenCalledWith(Domain.apiPath('marketing/test'), input)
   })
 })
+
+it('requests click filtering and pagination together from the API', async () => {
+  const items = [
+    {
+      email: 'clicked@example.com',
+      status: 'sent',
+      error: null,
+      sent_at: '2026-11-25T17:00:00Z',
+      click_count: 2,
+      last_clicked_at: '2026-11-25T17:05:00Z'
+    }
+  ]
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { items } })
+
+  expect(await new MarketingApiAdapter().recipients('campaign', 100, true)).toEqual(items)
+  expect(apiClient.get).toHaveBeenLastCalledWith(
+    Domain.apiPath('marketing/campaigns/campaign/recipients'),
+    { params: { skip: 100, limit: 100, clicked_only: true } }
+  )
+})

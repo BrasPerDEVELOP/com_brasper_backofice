@@ -7,7 +7,7 @@ defineProps<{ campaigns: Campaign[]; busy: boolean; canSend: boolean; ready: boo
 const emit = defineEmits<{
   send: [id: string]
   test: [id: string, email: string]
-  history: [id: string]
+  history: [campaign: Campaign]
 }>()
 const testEmail = shallowRef('')
 const confirming = shallowRef('')
@@ -20,6 +20,12 @@ function confirmSend(id: string) {
 <template>
   <section class="space-y-4">
     <h2 class="text-lg font-semibold">Campañas e historial</h2>
+    <p
+      v-if="campaigns.some((campaign) => campaign.clicked_recipients !== undefined)"
+      class="text-xs text-slate-500"
+    >
+      Solo se registran clics en correos enviados con enlaces de seguimiento.
+    </p>
     <div v-if="!campaigns.length" class="history-empty">
       <span aria-hidden="true">✉</span>
       <h3>Tu primera campaña empieza aquí</h3>
@@ -70,6 +76,18 @@ function confirmSend(id: string) {
         <div>
           <span>Excluidos por baja</span><strong>{{ campaign.counts.suppressed ?? 0 }}</strong>
         </div>
+        <template
+          v-if="campaign.clicked_recipients !== undefined && campaign.clicks_total !== undefined"
+        >
+          <div>
+            <span>Destinatarios con clics</span
+            ><strong>{{ campaign.clicked_recipients.toLocaleString('es-PE') }}</strong>
+          </div>
+          <div>
+            <span>Clics totales</span
+            ><strong>{{ campaign.clicks_total.toLocaleString('es-PE') }}</strong>
+          </div>
+        </template>
       </div>
       <button
         type="button"
@@ -85,7 +103,7 @@ function confirmSend(id: string) {
         :body="campaign.body"
       />
       <div class="campaign-actions flex flex-wrap gap-3 text-sm">
-        <button :disabled="busy" class="underline" @click="emit('history', campaign.id)">
+        <button :disabled="busy" class="underline" @click="emit('history', campaign)">
           Ver destinatarios
         </button>
         <button

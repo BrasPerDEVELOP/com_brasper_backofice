@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import { useAuthStore } from '@/modules/auth/presentation/controllers/use_auth_store_controller'
 import { useMarketingStore } from '../controllers/use_marketing_store_controller'
 import CampaignForm from '../components/CampaignForm.vue'
 import CampaignHistory from '../components/CampaignHistory.vue'
+import type { Campaign } from '../../domain/models'
 import { statusLabel } from '../../domain/recipients'
 const auth = useAuthStore()
 const store = useMarketingStore()
-const selected = shallowRef('')
+const selected = shallowRef<Campaign | null>(null)
 const recipientPage = shallowRef(0)
+const clickedOnly = shallowRef(false)
+const showsClickTracking = computed(() => selected.value?.clicked_recipients !== undefined)
 let timer: ReturnType<typeof setInterval> | undefined
-function history(id: string, page = 0) {
-  selected.value = id
+async function history(campaign: Campaign, page = 0, onlyClicked = false) {
+  const loaded = await store.history(campaign.id, page * 100, onlyClicked)
+  if (!loaded) return
+  selected.value = campaign
   recipientPage.value = page
-  void store.history(id, page * 100)
+  clickedOnly.value = onlyClicked
 }
 function changePage(delta: number) {
   store.page += delta
@@ -86,46 +91,90 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-    <section v-if="selected" class="overflow-auto rounded-xl border bg-white p-5">
-      <div class="flex justify-between">
+    <section v-if="selected" class="min-w-0 rounded-xl border bg-white p-5">
+      <div class="flex items-start justify-between gap-2">
         <h2 class="font-semibold">Destinatarios de la campaña</h2>
-        <button @click="selected = ''">Cerrar</button>
+        <button :disabled="store.busy" @click="selected = null">Cerrar</button>
       </div>
       <p class="my-2 text-xs text-slate-500">
         Aceptado por SMTP indica que el servidor recibió el correo. No confirma su lectura ni
         llegada a la bandeja de entrada. Los envíos interrumpidos en proceso requieren revisión
         manual.
       </p>
-      <table class="w-full text-left text-sm">
-        <thead>
-          <tr>
-            <th class="p-2">Correo</th>
-            <th>Estado</th>
-            <th>Detalle</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="recipient in store.recipients" :key="recipient.email" class="border-t">
-            <td class="p-2">{{ recipient.email }}</td>
-            <td>{{ statusLabel(recipient.status) }}</td>
-            <td>
-              {{
-                recipient.error ||
-                (recipient.sent_at ? new Date(recipient.sent_at).toLocaleString('es-PE') : '—')
-              }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <template v-if="showsClickTracking">
+        <p class="my-2 text-xs text-slate-500">
+          Los escáneres de seguridad pueden abrir enlaces automáticamente. Si se reenvía el correo,
+          los clics se atribuyen al destinatario original.
+        </p>
+        <div class="my-3 flex flex-wrap gap-3">
+          <button
+            type="button"
+            :aria-pressed="clickedOnly"
+            :disabled="store.busy"
+            @click="history(selected, 0, !clickedOnly)"
+          >
+            Solo destinatarios con clics
+          </button>
+          <button
+            type="button"
+            :disabled="store.busy"
+            @click="history(selected, recipientPage, clickedOnly)"
+          >
+            Actualizar destinatarios
+          </button>
+        </div>
+      </template>
+      <div v-if="store.recipients.length" class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr>
+              <th scope="col" class="p-2">Correo</th>
+              <th v-if="showsClickTracking" scope="col" class="pe-3">Clics</th>
+              <th v-if="showsClickTracking" scope="col" class="pe-3">Último clic</th>
+              <th scope="col" class="pe-3">Estado</th>
+              <th scope="col">Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="recipient in store.recipients" :key="recipient.email" class="border-t">
+              <td class="p-2">{{ recipient.email }}</td>
+              <td v-if="showsClickTracking" class="pe-3 tabular-nums">
+                {{ recipient.click_count?.toLocaleString('es-PE') ?? '—' }}
+              </td>
+              <td v-if="showsClickTracking" class="pe-3">
+                {{
+                  recipient.last_clicked_at
+                    ? new Date(recipient.last_clicked_at).toLocaleString('es-PE')
+                    : '—'
+                }}
+              </td>
+              <td class="pe-3">{{ statusLabel(recipient.status) }}</td>
+              <td>
+                {{
+                  recipient.error ||
+                  (recipient.sent_at ? new Date(recipient.sent_at).toLocaleString('es-PE') : '—')
+                }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="my-2 text-sm text-slate-500" role="status">
+        {{
+          clickedOnly
+            ? 'No hay destinatarios con clics en esta página.'
+            : 'No hay destinatarios en esta página.'
+        }}
+      </p>
       <div class="mt-3 flex gap-4">
         <button
           :disabled="store.busy || recipientPage === 0"
-          @click="history(selected, recipientPage - 1)"
+          @click="history(selected, recipientPage - 1, clickedOnly)"
         >
           Anterior</button
         ><button
           :disabled="store.busy || store.recipients.length < 100"
-          @click="history(selected, recipientPage + 1)"
+          @click="history(selected, recipientPage + 1, clickedOnly)"
         >
           Siguiente
         </button>

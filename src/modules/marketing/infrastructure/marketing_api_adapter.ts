@@ -37,10 +37,10 @@ export class MarketingApiAdapter implements MarketingRepository {
   async test(id: string, email: string) {
     await apiClient.post(endpoint(`campaigns/${id}/test`), { email })
   }
-  async recipients(id: string, skip = 0) {
+  async recipients(id: string, skip = 0, clickedOnly = false) {
     return (
       await apiClient.get<{ items: Recipient[] }>(endpoint(`campaigns/${id}/recipients`), {
-        params: { skip, limit: 100 }
+        params: { skip, limit: 100, clicked_only: clickedOnly || undefined }
       })
     ).data.items
   }

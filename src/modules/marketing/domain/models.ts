@@ -21,6 +21,8 @@ export interface Campaign {
   created_at: string
   counts: Record<string, number>
   total: number
+  clicks_total?: number
+  clicked_recipients?: number
 }
 export interface CampaignInput {
   name: string
@@ -41,6 +43,8 @@ export interface Recipient {
   status: string
   error: string | null
   sent_at: string | null
+  click_count?: number
+  last_clicked_at?: string | null
 }
 export interface MarketingRepository {
   templates(): Promise<EmailTemplate[]>
@@ -50,7 +54,7 @@ export interface MarketingRepository {
   testDirect(input: DirectTestInput): Promise<void>
   send(id: string): Promise<Campaign>
   test(id: string, email: string): Promise<void>
-  recipients(id: string, skip: number): Promise<Recipient[]>
+  recipients(id: string, skip: number, clickedOnly?: boolean): Promise<Recipient[]>
   clients(q: string, skip: number): Promise<string[]>
   configuration(): Promise<{ from_email: string; ready: boolean }>
 }
