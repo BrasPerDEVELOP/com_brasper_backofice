@@ -32,6 +32,18 @@ const form = reactive({
 })
 const templates = shallowRef<EmailTemplate[]>([])
 const templatesLoaded = shallowRef(false)
+const templateOptions = computed(() =>
+  templates.value.map((item) => {
+    const portuguese = item.language === 'pt-BR'
+    const country = portuguese ? 'BR' : 'PE'
+    if (item.key.startsWith('brasper_r15_')) {
+      return { key: item.key, country, label: item.name, detail: 'Formulario de campaña' }
+    }
+    const label = portuguese ? 'Público en Brasil' : 'Público en Perú'
+    const detail = portuguese ? 'Portugués · Envíos a Perú' : 'Español · Envíos a Brasil'
+    return { key: item.key, country, label, detail }
+  })
+)
 const emails = computed(() => parseRecipients(form.emails))
 const audienceKey = computed(() => emails.value.join('\n'))
 const reviewed = shallowRef<{ key: string; items: RecipientValidation[] } | null>(null)
@@ -237,10 +249,10 @@ function sendTest() {
       <div class="editor-fields">
         <h3 class="step-heading"><span>1</span> Contenido del correo</h3>
         <fieldset class="template-picker">
-          <legend>¿A quién va dirigido?</legend>
+          <legend>Plantilla del correo</legend>
           <div class="template-options">
             <label
-              v-for="item in templates"
+              v-for="item in templateOptions"
               :key="item.key"
               class="template-option"
               :class="{ selected: form.template_key === item.key }"
@@ -251,19 +263,11 @@ function sendTest() {
                 name="campaign-template"
                 :value="item.key"
               />
-              <span class="template-country" aria-hidden="true">{{
-                item.language === 'pt-BR' ? 'BR' : 'PE'
-              }}</span>
-              <span
-                ><strong>{{
-                  item.language === 'pt-BR' ? 'Público en Brasil' : 'Público en Perú'
-                }}</strong
-                ><small>{{
-                  item.language === 'pt-BR'
-                    ? 'Portugués · Envíos a Perú'
-                    : 'Español · Envíos a Brasil'
-                }}</small></span
-              >
+              <span class="template-country" aria-hidden="true">{{ item.country }}</span>
+              <span>
+                <strong>{{ item.label }}</strong>
+                <small>{{ item.detail }}</small>
+              </span>
             </label>
           </div>
           <label class="simple-option"
