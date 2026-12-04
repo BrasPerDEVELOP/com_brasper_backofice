@@ -7,6 +7,7 @@ import type {
   MarketingRepository,
   Recipient,
   RecipientValidation,
+  R15RequestPage,
   EmailTemplate,
   EmailPreviewInput
 } from '../domain/models'
@@ -33,6 +34,12 @@ export class MarketingApiAdapter implements MarketingRepository {
         params: { skip, limit: 30 }
       })
     ).data
+  }
+  async r15Requests(skip: number, limit: number) {
+    const { data } = await apiClient.get<R15RequestPage>(endpoint('r15/requests'), {
+      params: { skip, limit }
+    })
+    return data
   }
   async dispatch(input: DispatchInput) {
     return (await apiClient.post<Campaign>(endpoint('dispatch'), input)).data

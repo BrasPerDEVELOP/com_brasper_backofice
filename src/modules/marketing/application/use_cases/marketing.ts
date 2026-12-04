@@ -32,6 +32,7 @@ export const marketingActions = (repository: MarketingRepository) => ({
     return results
   },
   list: (skip = 0) => repository.list(skip),
+  r15Requests: (skip = 0, limit = 30) => repository.r15Requests(skip, limit),
   dispatch: (input: DispatchInput) => repository.dispatch(input),
   testDirect: (input: DirectTestInput) => repository.testDirect(input),
   send: (id: string) => repository.send(id),

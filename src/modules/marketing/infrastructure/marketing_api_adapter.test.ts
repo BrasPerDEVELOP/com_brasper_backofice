@@ -63,6 +63,35 @@ it('requests click filtering and pagination together from the API', async () => 
   )
 })
 
+describe('Marketing R$15 requests', () => {
+  it('loads the first page through the authorized marketing adapter by default', async () => {
+    const page = { items: [], total: 0, skip: 0, limit: 30 }
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: page })
+    const marketing = marketingActions(new MarketingApiAdapter())
+
+    await expect(marketing.r15Requests()).resolves.toEqual(page)
+    expect(apiClient.get).toHaveBeenLastCalledWith(Domain.apiPath('marketing/r15/requests'), {
+      params: { skip: 0, limit: 30 }
+    })
+  })
+
+  it('forwards pagination and the status returned by the API', async () => {
+    const page = {
+      items: [{ id: 'request-31', status: 'pending' }],
+      total: 31,
+      skip: 30,
+      limit: 30
+    }
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: page })
+    const marketing = marketingActions(new MarketingApiAdapter())
+
+    await expect(marketing.r15Requests(30, 30)).resolves.toEqual(page)
+    expect(apiClient.get).toHaveBeenLastCalledWith(Domain.apiPath('marketing/r15/requests'), {
+      params: { skip: 30, limit: 30 }
+    })
+  })
+})
+
 describe('Marketing recipient preflight', () => {
   beforeEach(() => vi.mocked(apiClient.post).mockReset())
 

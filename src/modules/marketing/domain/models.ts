@@ -54,11 +54,28 @@ export interface RecipientValidation {
   status: RecipientValidationStatus
   detail: string | null
 }
+export interface R15Request {
+  id: string
+  full_name: string
+  email: string
+  whatsapp_country_code: '+51' | '+55'
+  whatsapp_number: string
+  nationality: 'PE' | 'BR'
+  status: string
+  created_at: string
+}
+export interface R15RequestPage {
+  items: R15Request[]
+  total: number
+  skip: number
+  limit: number
+}
 export interface MarketingRepository {
   templates(): Promise<EmailTemplate[]>
   preview(input: EmailPreviewInput): Promise<string>
   validateRecipients(emails: string[], signal: AbortSignal): Promise<RecipientValidation[]>
   list(skip: number): Promise<{ items: Campaign[]; total: number }>
+  r15Requests(skip: number, limit: number): Promise<R15RequestPage>
   dispatch(input: DispatchInput): Promise<Campaign>
   testDirect(input: DirectTestInput): Promise<void>
   send(id: string): Promise<Campaign>

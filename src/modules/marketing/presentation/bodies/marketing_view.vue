@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/modules/auth/presentation/controllers/use_auth_store_controller'
 import { useMarketingStore } from '../controllers/use_marketing_store_controller'
 import CampaignForm from '../components/CampaignForm.vue'
 import CampaignHistory from '../components/CampaignHistory.vue'
+import R15Requests from '../components/R15Requests.vue'
 import type { Campaign } from '../../domain/models'
 import { statusLabel } from '../../domain/recipients'
 const auth = useAuthStore()
 const store = useMarketingStore()
+const route = useRoute()
+const showingRequests = computed(() => route.query.tab === 'r15')
+const campaignsVisited = shallowRef(!showingRequests.value)
 const selected = shallowRef<Campaign | null>(null)
 const recipientPage = shallowRef(0)
 const clickedOnly = shallowRef(false)
@@ -25,10 +30,22 @@ function changePage(delta: number) {
   void store.load()
 }
 onMounted(() => {
-  void store.load()
+  if (campaignsVisited.value) void store.load()
   timer = setInterval(() => {
-    if (!store.busy && store.campaigns.some((c) => c.status === 'queued')) void store.load()
+    if (
+      !showingRequests.value &&
+      !store.busy &&
+      store.campaigns.some((c) => c.status === 'queued')
+    ) {
+      void store.load()
+    }
   }, 15000)
+})
+watch(showingRequests, (isRequests) => {
+  if (!isRequests && !campaignsVisited.value) {
+    campaignsVisited.value = true
+    void store.load()
+  }
 })
 onUnmounted(() => {
   if (timer) clearInterval(timer)
@@ -38,27 +55,61 @@ onUnmounted(() => {
   <div class="marketing-workspace">
     <header class="marketing-header">
       <div>
-        <span class="section-kicker">MARKETING</span>
-        <h1 class="text-2xl font-bold text-slate-900">Conecta con tus clientes</h1>
-        <p class="mt-1 text-sm text-slate-500">
+        <span v-if="!showingRequests" class="section-kicker">MARKETING</span>
+        <h1 class="text-2xl font-bold text-slate-900">
+          {{ showingRequests ? 'Solicitudes R$15' : 'Conecta con tus clientes' }}
+        </h1>
+        <p v-if="!showingRequests" class="mt-1 text-sm text-slate-500">
           Crea campañas, prueba el mensaje y consulta los resultados de envío.
         </p>
       </div>
-      <p class="sender-badge">
+      <p v-if="!showingRequests" class="sender-badge">
         <span class="sender-dot" :class="{ ready: store.configuration.ready }"></span> Remitente:
         {{ store.configuration.from_email || 'Sin configurar' }}
       </p>
     </header>
-    <p v-if="!store.configuration.ready" class="rounded-lg bg-amber-50 p-3 text-amber-900">
+    <nav class="marketing-tabs" aria-label="Secciones de Marketing">
+      <RouterLink
+        v-slot="{ href, navigate }"
+        :to="{ query: { ...route.query, tab: undefined } }"
+        custom
+      >
+        <a :href="href" :aria-current="!showingRequests ? 'page' : undefined" @click="navigate">
+          Campañas
+        </a>
+      </RouterLink>
+      <RouterLink
+        v-slot="{ href, navigate }"
+        :to="{ query: { ...route.query, tab: 'r15' } }"
+        custom
+      >
+        <a :href="href" :aria-current="showingRequests ? 'page' : undefined" @click="navigate">
+          Solicitudes R$15
+        </a>
+      </RouterLink>
+    </nav>
+    <R15Requests v-if="showingRequests" />
+    <p
+      v-if="!showingRequests && !store.configuration.ready"
+      class="rounded-lg bg-amber-50 p-3 text-amber-900"
+    >
       El envío aún no está disponible. Revisa la configuración del remitente.
     </p>
-    <p v-if="store.error" role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">
+    <p
+      v-if="!showingRequests && store.error"
+      role="alert"
+      class="rounded-lg bg-red-50 p-3 text-red-700"
+    >
       {{ store.error }}
     </p>
-    <p v-if="store.message" role="status" class="rounded-lg bg-emerald-50 p-3 text-emerald-800">
+    <p
+      v-if="!showingRequests && store.message"
+      role="status"
+      class="rounded-lg bg-emerald-50 p-3 text-emerald-800"
+    >
       {{ store.message }}
     </p>
-    <div class="marketing-content">
+    <div v-if="campaignsVisited" v-show="!showingRequests" class="marketing-content">
       <CampaignForm
         v-if="auth.hasPermission('marketing.create')"
         :busy="store.busy"
@@ -91,7 +142,11 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-    <section v-if="selected" class="min-w-0 rounded-xl border bg-white p-5">
+    <section
+      v-if="selected"
+      v-show="!showingRequests"
+      class="min-w-0 rounded-xl border bg-white p-5"
+    >
       <div class="flex items-start justify-between gap-2">
         <h2 class="font-semibold">Destinatarios de la campaña</h2>
         <button :disabled="store.busy" @click="selected = null">Cerrar</button>
@@ -233,6 +288,32 @@ onUnmounted(() => {
 }
 .sender-dot.ready {
   background: #10b981;
+}
+.marketing-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.marketing-tabs a {
+  padding: 10px 14px;
+  border: 1px solid #dce2ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+  font-weight: 650;
+}
+.marketing-tabs a:hover {
+  background: #f1f3fb;
+}
+.marketing-tabs a[aria-current='page'] {
+  border-color: #4f52be;
+  background: #4f52be;
+  color: #fff;
+}
+.marketing-tabs a:focus-visible {
+  outline: 2px solid #5356bb;
+  outline-offset: 2px;
 }
 .marketing-content {
   display: grid;
