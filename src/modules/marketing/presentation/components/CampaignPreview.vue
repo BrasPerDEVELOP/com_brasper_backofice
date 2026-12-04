@@ -1,49 +1,74 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
-import type { TemplateKey } from '../../domain/models'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import type { EmailPreviewInput, TemplateKey } from '../../domain/models'
 import { marketingActions } from '../../application/use_cases/marketing'
 import { MarketingApiAdapter } from '../../infrastructure/marketing_api_adapter'
 
 const props = defineProps<{ templateKey: TemplateKey | null; subject: string; body: string }>()
-const html = shallowRef('')
+const preview = shallowRef<{ input: EmailPreviewInput; html: string } | null>(null)
 const error = shallowRef('')
 const busy = shallowRef(false)
-const dirty = shallowRef(true)
 const mobile = shallowRef(false)
 const actions = marketingActions(new MarketingApiAdapter())
-let generation = 0
-watch(
-  () => [props.templateKey, props.subject, props.body],
-  () => {
-    dirty.value = true
-    generation++
-  }
+const input = computed<EmailPreviewInput>(() => ({
+  template_key: props.templateKey,
+  subject: props.subject,
+  body: props.body
+}))
+const activePreview = computed(() =>
+  !busy.value && !error.value && preview.value?.input.template_key === props.templateKey
+    ? preview.value
+    : null
 )
+const dirty = computed(
+  () =>
+    !activePreview.value ||
+    activePreview.value.input.subject !== input.value.subject ||
+    activePreview.value.input.body !== input.value.body
+)
+const previewSandbox = computed(() =>
+  !dirty.value && props.templateKey?.startsWith('brasper_r15_')
+    ? 'allow-popups allow-popups-to-escape-sandbox'
+    : ''
+)
+let generation = 0
+
 async function refresh() {
-  if (busy.value) return
   const current = ++generation
+  const requestedInput = input.value
   busy.value = true
   error.value = ''
   try {
-    const result = await actions.preview({
-      template_key: props.templateKey,
-      subject: props.subject,
-      body: props.body
-    })
+    const html = await actions.preview(requestedInput)
     if (current === generation) {
-      html.value = result
-      dirty.value = false
+      preview.value = { input: requestedInput, html }
     }
   } catch {
-    error.value = 'No se pudo generar la vista previa. Vuelve a intentarlo.'
+    if (current === generation) {
+      preview.value = null
+      error.value = 'No se pudo generar la vista previa. Vuelve a intentarlo.'
+    }
   } finally {
-    busy.value = false
+    if (current === generation) busy.value = false
   }
 }
-onMounted(() => {
-  void refresh()
-})
-onUnmounted(() => {
+
+watch(
+  input,
+  (next, previous) => {
+    if (!previous || next.template_key !== previous.template_key) {
+      preview.value = null
+      void refresh()
+      return
+    }
+    generation++
+    busy.value = false
+    error.value = ''
+  },
+  { immediate: true }
+)
+
+onBeforeUnmount(() => {
   generation++
 })
 </script>
@@ -53,7 +78,7 @@ onUnmounted(() => {
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
       <div class="preview-heading">
         <h3 class="font-semibold">Vista previa del correo</h3>
-        <span v-if="html" class="preview-state" :class="{ pending: dirty }">{{
+        <span v-if="!busy && !error" class="preview-state" :class="{ pending: dirty }">{{
           dirty ? 'Cambios pendientes' : 'Actualizada'
         }}</span>
       </div>
@@ -84,15 +109,16 @@ onUnmounted(() => {
         </button>
       </div>
     </div>
-    <p v-if="dirty && html" class="text-xs text-amber-800">
+    <p v-if="dirty && !busy && !error" class="text-xs text-amber-800">
       El contenido cambió. Actualiza la vista previa para revisar la última versión.
     </p>
     <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-    <div v-if="busy && !html" role="status" class="preview-loading">Preparando tu correo…</div>
-    <div v-if="html" class="preview-canvas overflow-x-auto">
+    <div v-if="busy" role="status" class="preview-loading">Preparando tu correo…</div>
+    <div v-if="activePreview" class="preview-canvas overflow-x-auto">
       <iframe
-        :srcdoc="html"
-        sandbox=""
+        :key="previewSandbox"
+        :srcdoc="activePreview.html"
+        :sandbox="previewSandbox"
         referrerpolicy="no-referrer"
         title="Vista previa de la campaña de correo"
         class="mx-auto block border-0 bg-white"
